@@ -37,8 +37,8 @@ object CategoryStore {
  val shape=RoundedCornerShape(8.dp)
  Column(Modifier.weight(1f).height(78.dp).background(MaterialTheme.colorScheme.surfaceVariant,shape).border(1.dp,if(date==LocalDate.now())MaterialTheme.colorScheme.primary else Color.Transparent,shape).clickable{open(date)}.padding(4.dp)){
  Text(day.toString(),fontSize=12.sp,color=if(date==LocalDate.now())MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
- tasks.take(2).forEach{e->Row(verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(5.dp).background(CategoryStore.color(cats,e.category),RoundedCornerShape(3.dp)));Spacer(Modifier.width(2.dp));Text((if(e.done)"✓ " else "")+e.title,fontSize=9.sp,maxLines=1,overflow=TextOverflow.Ellipsis)}}
- if(tasks.size>2)Text("+${tasks.size-2}",fontSize=9.sp)
+ tasks.groupBy{it.category}.entries.take(4).forEach{(cat,group)->Box(Modifier.fillMaxWidth().padding(top=3.dp).height(7.dp).background(CategoryStore.color(cats,cat).copy(alpha=if(group.all{it.done})0.4f else 1f),RoundedCornerShape(3.dp)))}
+ if(tasks.map{it.category}.distinct().size>4)Text("…",fontSize=9.sp)
  }
  }
  }}}
