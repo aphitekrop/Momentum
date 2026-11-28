@@ -1,0 +1,84 @@
+package com.aphitekrop.momentum
+import android.os.Bundle
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import android.content.Context
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.*
+import java.time.format.DateTimeFormatter
+import java.util.UUID
+
+data class Entry(val id:String=UUID.randomUUID().toString(),val title:String="",val category:String="Личное",val kind:String="Задача",val note:String="",val at:Long=0,val done:Boolean=false,val priority:Boolean=false)
+object Store {
+ fun prefs(c:Context)=c.getSharedPreferences("momentum",0)
+ fun load(c:Context):List<Entry> = runCatching { val a=JSONArray(prefs(c).getString("entries","[]")); (0 until a.length()).map { val j=a.getJSONObject(it); Entry(j.getString("id"),j.getString("title"),j.getString("category"),j.getString("kind"),j.optString("note"),j.optLong("at"),j.optBoolean("done"),j.optBoolean("priority")) } }.getOrDefault(emptyList())
+ fun save(c:Context, entries:List<Entry>) { val a=JSONArray(); entries.forEach { e->a.put(JSONObject().put("id",e.id).put("title",e.title).put("category",e.category).put("kind",e.kind).put("note",e.note).put("at",e.at).put("done",e.done).put("priority",e.priority)) }; prefs(c).edit().putString("entries",a.toString()).apply(); MomentumWidget.refresh(c) }
+}
+val categories=listOf("Работа","Учёба","IT и кибербезопасность","Roost","Итальянский язык","Саморазвитие","Дом","Покупки","Личное")
+fun dateOf(t:Long)=Instant.ofEpochMilli(t).atZone(ZoneId.systemDefault()).toLocalDate()
+fun stamp(t:Long)=if(t==0L) "Без даты" else Instant.ofEpochMilli(t).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd.MM HH:mm"))
+class MainActivity:ComponentActivity(){
+ override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState); if(android.os.Build.VERSION.SDK_INT>=33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),1); setContent { Momentum(this) }}
+}
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable fun Momentum(c:Context){
+ var entries by remember { mutableStateOf(Store.load(c)) }
+ var theme by remember { mutableStateOf(Store.prefs(c).getString("theme","system")!!) }
+ var tab by remember { mutableIntStateOf(0) }
+ var editor by remember { mutableStateOf<Entry?>(null) }
+ var selected by remember { mutableStateOf(LocalDate.now()) }
+ var category by remember { mutableStateOf("") }
+ var filter by remember { mutableStateOf("Все") }
+ var search by remember { mutableStateOf("") }
+ var end by remember { mutableLongStateOf(Store.prefs(c).getLong("focusEnd",0)) }
+ var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+ var minutes by remember { mutableIntStateOf(25) }
+ LaunchedEffect(end){ while(end>System.currentTimeMillis()){now=System.currentTimeMillis();delay(1000)};now=System.currentTimeMillis() }
+ fun update(e:Entry){entries=entries.filterNot{it.id==e.id}+e;Store.save(c,entries);Reminders.schedule(c,e)}
+ fun remove(e:Entry){entries=entries.filterNot{it.id==e.id};Store.save(c,entries);Reminders.cancel(c,e.id)}
+ val dark=theme=="dark"||(theme=="system"&&isSystemInDarkTheme())
+ MaterialTheme(colorScheme=if(dark) darkColorScheme(primary=Color(0xFFBBA4F5)) else lightColorScheme(primary=Color(0xFF6946AD))){
+ Scaffold(topBar={TopAppBar(title={Text("Momentum")},actions={TextButton(onClick={theme=when(theme){"system"->"dark";"dark"->"light";else->"system"};Store.prefs(c).edit().putString("theme",theme).apply()}){Text(when(theme){"dark"->"Тёмная";"light"->"Светлая";else->"Системная"})}})},bottomBar={NavigationBar { listOf("Сегодня","Календарь","Задачи","Проекты","Прогресс").forEachIndexed { i,s->NavigationBarItem(selected=tab==i,onClick={tab=i;category=""},icon={Text(listOf("⌂","▦","✓","▤","▥")[i])},label={Text(s,style=MaterialTheme.typography.labelSmall)}) } }},floatingActionButton={FloatingActionButton(onClick={editor=Entry(category=category.ifBlank{"Личное"},at=if(tab==1)selected.atTime(9,0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() else 0)}){Text("+")}}){pad->
+ val today=LocalDate.now()
+ val daily=entries.filter{it.at!=0L&&dateOf(it.at)==today}
+ val visible=entries.filter{e->when(tab){0->!e.done&&(e.at==0L||dateOf(e.at)<=today);1->e.at!=0L&&dateOf(e.at)==selected;2->(filter=="Все"||filter=="Активные"&&!e.done||filter=="Готовые"&&e.done)&&e.title.contains(search,true);3->e.category==category;else->false}}.sortedWith(compareByDescending<Entry>{it.priority}.thenBy{if(it.at==0L)Long.MAX_VALUE else it.at})
+ LazyColumn(Modifier.padding(pad).fillMaxSize().padding(horizontal=16.dp),verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(bottom=90.dp)){
+ item { Text(listOf("Мой день","Расписание","Задачи и заметки","Проекты","Прогресс")[tab],style=MaterialTheme.typography.headlineMedium) }
+ if(tab==0||tab==4){item{Card(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp)){Text("Сегодня: "+daily.count{it.done}+" / "+daily.size);LinearProgressIndicator(progress={if(daily.isEmpty())0f else daily.count{it.done}.toFloat()/daily.size},modifier=Modifier.fillMaxWidth());Text("Всего выполнено: "+entries.count{it.done})}}}}
+ if(tab==0){item{Card(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp)){Text("Фокус",style=MaterialTheme.typography.titleLarge);val left=((end-now)/1000).coerceAtLeast(0);Text(if(left>0) "%02d:%02d".format(left/60,left%60) else "%02d:00".format(minutes),style=MaterialTheme.typography.headlineLarge);Row{listOf(5,25,50).forEach{m->FilterChip(selected=minutes==m,onClick={minutes=m},label={Text("$m мин")})}};Button(onClick={end=if(left>0)0 else System.currentTimeMillis()+minutes*60000L;Store.prefs(c).edit().putLong("focusEnd",end).apply()}){Text(if(left>0)"Остановить" else "Начать")}}}}}
+ if(tab==1){item{Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={selected=selected.minusDays(1)}){Text("‹")};TextButton(onClick={DatePickerDialog(c,{_,y,m,d->selected=LocalDate.of(y,m+1,d)},selected.year,selected.monthValue-1,selected.dayOfMonth).show()},modifier=Modifier.weight(1f)){Text(selected.toString())};TextButton(onClick={selected=selected.plusDays(1)}){Text("›")}}}}
+ if(tab==2){item{OutlinedTextField(search,{search=it},label={Text("Поиск")},modifier=Modifier.fillMaxWidth());Row{listOf("Все","Активные","Готовые").forEach{f->FilterChip(selected=filter==f,onClick={filter=f},label={Text(f)})}}}}
+ if(tab==3&&category.isBlank()){items(categories){cat->Card(onClick={category=cat},modifier=Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp)){Text(cat);Text("Задач: "+entries.count{it.category==cat&&!it.done},style=MaterialTheme.typography.bodySmall)}}}}
+ if(tab==3&&category.isNotBlank()){item{TextButton(onClick={category=""}){Text("‹ Все проекты")};Text(category)}}
+ if(tab==4){items(categories){cat->Text(cat+": "+entries.count{it.category==cat&&it.done}+" / "+entries.count{it.category==cat})}}
+ items(visible,key={it.id}){e->Card(onClick={editor=e},modifier=Modifier.fillMaxWidth()){Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically){Checkbox(checked=e.done,onCheckedChange={update(e.copy(done=it))});Column(Modifier.weight(1f)){Text((if(e.priority)"★ " else "")+e.title);Text(e.category+" · "+e.kind+" · "+stamp(e.at),style=MaterialTheme.typography.bodySmall);if(e.note.isNotBlank())Text(e.note,style=MaterialTheme.typography.bodySmall)}}}}
+ if(visible.isEmpty()&&tab!=4&&(tab!=3||category.isNotBlank()))item{Text("Пока ничего нет. Нажми +, чтобы добавить.")}
+ }
+ }
+ editor?.let{original->EntryEditor(c,original,{editor=null},{update(it);editor=null},{remove(original);editor=null})}
+ }
+}
+@Composable fun EntryEditor(c:Context,e:Entry,close:()->Unit,save:(Entry)->Unit,delete:()->Unit){
+ var title by remember(e.id){mutableStateOf(e.title)};var note by remember(e.id){mutableStateOf(e.note)};var cat by remember(e.id){mutableStateOf(e.category)};var kind by remember(e.id){mutableStateOf(e.kind)};var at by remember(e.id){mutableLongStateOf(e.at)};var priority by remember(e.id){mutableStateOf(e.priority)}
+ AlertDialog(onDismissRequest=close,title={Text("Запись")},text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+ OutlinedTextField(title,{title=it},label={Text("Название")});OutlinedTextField(note,{note=it},label={Text("Заметка / пункты списка")})
+ Row(Modifier.horizontalScroll(rememberScrollState())){listOf("Задача","Событие","Заметка","Чек-лист","Привычка").forEach{k->FilterChip(selected=kind==k,onClick={kind=k},label={Text(k)})}}
+ Row(Modifier.horizontalScroll(rememberScrollState())){categories.forEach{k->FilterChip(selected=cat==k,onClick={cat=k},label={Text(k)})}}
+ TextButton(onClick={val d=if(at==0L)LocalDate.now() else dateOf(at);DatePickerDialog(c,{_,y,m,day->TimePickerDialog(c,{_,h,min->at=LocalDate.of(y,m+1,day).atTime(h,min).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()},9,0,true).show()},d.year,d.monthValue-1,d.dayOfMonth).show()}){Text("Дата и напоминание: "+stamp(at))}
+ TextButton(onClick={at=0}){Text("Убрать дату")};Row(verticalAlignment=Alignment.CenterVertically){Checkbox(priority,{priority=it});Text("Высокий приоритет")}
+ }},confirmButton={TextButton(enabled=title.isNotBlank(),onClick={save(e.copy(title=title.trim(),note=note,category=cat,kind=kind,at=at,priority=priority))}){Text("Сохранить")}},dismissButton={Row{if(e.title.isNotBlank())TextButton(onClick=delete){Text("Удалить")};TextButton(onClick=close){Text("Отмена")}}})
+}
