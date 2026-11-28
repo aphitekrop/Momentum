@@ -1,3 +1,5 @@
+// Copyright (c) 2026 aphitekrop. All rights reserved.
+// https://github.com/aphitekrop/Momentum
 package com.aphitekrop.momentum
 import android.os.Bundle
 import android.app.DatePickerDialog
@@ -64,7 +66,7 @@ class MainActivity:ComponentActivity(){
  if(tab==2){item{OutlinedTextField(search,{search=it},label={Text("Поиск")},modifier=Modifier.fillMaxWidth());Row{listOf("Все","Активные","Готовые").forEach{f->FilterChip(selected=filter==f,onClick={filter=f},label={Text(f)})}}}}
  if(tab==3&&category.isBlank()){items(categories){cat->Card(onClick={category=cat},modifier=Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp)){Text(cat);Text("Задач: "+entries.count{it.category==cat&&!it.done},style=MaterialTheme.typography.bodySmall)}}}}
  if(tab==3&&category.isNotBlank()){item{TextButton(onClick={category=""}){Text("‹ Все проекты")};Text(category)}}
- if(tab==4){items(categories){cat->Text(cat+": "+entries.count{it.category==cat&&it.done}+" / "+entries.count{it.category==cat})}}
+ if(tab==4){items(categories){cat->Text(cat+": "+entries.count{it.category==cat&&it.done}+" / "+entries.count{it.category==cat})};item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){TextButton(onClick={runCatching{c.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/aphitekrop/Momentum")))}}){Text("© 2026 aphitekrop · GitHub",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}}}}
  items(visible,key={it.id}){e->Card(onClick={editor=e},modifier=Modifier.fillMaxWidth()){Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically){Checkbox(checked=e.done,onCheckedChange={update(e.copy(done=it))});Column(Modifier.weight(1f)){Text((if(e.priority)"★ " else "")+e.title);Text(e.category+" · "+e.kind+" · "+stamp(e.at),style=MaterialTheme.typography.bodySmall);if(e.note.isNotBlank())Text(e.note,style=MaterialTheme.typography.bodySmall)}}}}
  if(visible.isEmpty()&&tab!=4&&(tab!=3||category.isNotBlank()))item{Text("Пока ничего нет. Нажми +, чтобы добавить.")}
  }
